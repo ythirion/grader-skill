@@ -205,5 +205,9 @@
         "texte": "Progression lente, erreur de formule humaine et typique : aucun indice."
       }
     ]
+  },
+  "injection": {
+    "resume": "Aucun texte adressé au correcteur IA.",
+    "tentatives": []
   }
 }
