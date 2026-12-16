@@ -30,6 +30,20 @@ def plain_file(p: Path) -> bool:
     return p.is_file() and not p.is_symlink()
 
 
+def objects_outside(gitdir: Path, rendu: Path) -> bool:
+    """Vrai si la base d'objets peut lire hors du rendu : lien symbolique (dossier ou fichier), ou alternates."""
+    objects = gitdir / "objects"
+    if objects.is_symlink() or not objects.resolve().is_relative_to(rendu):
+        return True
+    info = objects / "info"
+    if (info / "alternates").exists() or (info / "http-alternates").exists():
+        return True
+    for root, dirs, files in os.walk(objects, followlinks=False):
+        if any(os.path.islink(os.path.join(root, n)) for n in dirs + files):
+            return True
+    return False
+
+
 def head_of(gitdir: Path) -> str | None:
     """Commit pointé par HEAD, lu dans les fichiers du dépôt sans lancer git (None si introuvable)."""
     if not plain_file(gitdir / "HEAD"):
@@ -103,6 +117,10 @@ def main() -> int:
     # Seul un dossier .git propre au rendu est lu : ni lien symbolique, ni fichier "gitdir:", ni dépôt parent
     if gitdir.is_symlink() or not gitdir.is_dir() or not (gitdir / "objects").is_dir():
         print(f"{rendu.name} : pas de dépôt git propre au rendu, aucun historique écrit")
+        return 0
+    # Les objets lus doivent être ceux du rendu : sinon un rendu pourrait faire écrire l'historique d'un autre
+    if objects_outside(gitdir, rendu):
+        print(f"{rendu.name} : objets hors du rendu (lien symbolique ou alternates), aucun historique écrit : à signaler au correcteur")
         return 0
     head = head_of(gitdir)
     if not head:
