@@ -1,0 +1,29 @@
+.claude-plugin/marketplace.json
+  s_d68512130ad06e::t_9f41ddb6027b99 12
+CHANGELOG.md
+  s_d68512130ad06e::t_b65afc714d51b7 12
+  s_d68512130ad06e::t_11bd4b1ec1f2a0 1-4,6-11,13-37,39
+  s_d68512130ad06e::t_9f41ddb6027b99 5,38
+.claude-plugin/plugin.json
+  s_d68512130ad06e::t_9f41ddb6027b99 4
+README.md
+  s_d68512130ad06e::t_11bd4b1ec1f2a0 4,170-172
+  s_d68512130ad06e::t_9f41ddb6027b99 5
+  s_d68512130ad06e::t_43ddd7d45eaed6 173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f8f7386ea1bf38b2bef7a8b55f3cbd12aa3eb91e",
+  "prompts": {},
+  "sessions": {
+    "s_d68512130ad06e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7d735307-3cc4-4bfc-ad12-dbd68869e805",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yoan Thirion <yoan.thirion@gmail.com>"
+    }
+  }
+}
