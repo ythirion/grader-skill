@@ -6,7 +6,7 @@
 
 Skill Claude Code qui corrige des rendus étudiants à partir d'un **énoncé / barème** (Markdown, PDF, Word ou texte) et produit des rapports HTML que le correcteur relit et ajuste dans son navigateur.
 
-![Synthèse de promo](docs/img/synthese.webp)
+![Synthèse de promo](docs/img/cover.webp)
 
 ## Features
 
