@@ -1,0 +1,19 @@
+{
+  "name": "grader",
+  "description": "Correction de rendus étudiants à partir d'un barème : rapports HTML et synthèse de promo",
+  "version": "1.0.0",
+  "author": {
+    "name": "Yoan Thirion"
+  },
+  "repository": "https://github.com/ythirion/grader-skill",
+  "homepage": "https://github.com/ythirion/grader-skill",
+  "keywords": [
+    "education",
+    "grading",
+    "correction",
+    "teaching",
+    "report"
+  ],
+  "license": "MIT",
+  "icon": ".claude-plugin/icon.png"
+}

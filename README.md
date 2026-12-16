@@ -1,6 +1,8 @@
 # Grader
 
-![Claude Code Skill](https://img.shields.io/badge/Claude_Code-skill-D97757?logo=anthropic&logoColor=white)
+![Claude Code Plugin](https://img.shields.io/badge/Claude_Code-plugin-D97757?logo=anthropic&logoColor=white)
+![Version](https://img.shields.io/badge/version-1.0.0-informational)
+![Licence](https://img.shields.io/badge/licence-MIT-yellow)
 
 Skill Claude Code qui corrige des rendus étudiants à partir d'un **énoncé / barème** (Markdown, PDF, Word ou texte) et produit des rapports HTML que le correcteur relit et ajuste dans son navigateur.
 
@@ -36,10 +38,20 @@ flowchart LR
 
 ## Installation
 
-```bash
-mkdir -p ~/.claude/skills/grader
-cp -R SKILL.md assets scripts ~/.claude/skills/grader/
+Depuis Claude Code (2.1.275 ou plus récent) :
+
 ```
+/plugin install grader --marketplace ythirion/grader-skill
+```
+
+Ou en deux temps :
+
+```
+/plugin marketplace add ythirion/grader-skill
+/plugin install grader@grader-skill
+```
+
+Pour tester une copie locale du dépôt : `claude --plugin-dir ./grader-skill`.
 
 Prérequis : `python3` (bibliothèque standard) et un navigateur.
 
@@ -120,11 +132,11 @@ Un rendu peut être juste sans que son auteur·e le comprenne, par exemple s'il 
 
 | Fichier | Rôle |
 |---|---|
-| `scripts/render_report.py` | `notes.json` → rapport HTML ; échoue si un critère manque, est inconnu ou hors bornes |
-| `scripts/build_index.py` | synthèse de promo, `notes.csv`, `oral.html` |
-| `scripts/oral.py` | page des oraux, appelée par `build_index.py` |
-| `scripts/export_pdf.py` | facultatif : HTML → PDF A4 en lot via Chromium headless |
-| `assets/grader.js` | ajustements dans le navigateur : recalcul, stockage local, export / import |
+| `skills/grader/scripts/render_report.py` | `notes.json` → rapport HTML ; échoue si un critère manque, est inconnu ou hors bornes |
+| `skills/grader/scripts/build_index.py` | synthèse de promo, `notes.csv`, `oral.html` |
+| `skills/grader/scripts/oral.py` | page des oraux, appelée par `build_index.py` |
+| `skills/grader/scripts/export_pdf.py` | facultatif : HTML → PDF A4 en lot via Chromium headless |
+| `skills/grader/assets/grader.js` | ajustements dans le navigateur : recalcul, stockage local, export / import |
 
 ## Exemple
 
@@ -137,3 +149,7 @@ Un rendu peut être juste sans que son auteur·e le comprenne, par exemple s'il 
 | Remy & Hank | 20/20 | A |
 
 Seules les sorties de correction sont incluses, pas le code des rendus.
+
+## Licence
+
+[MIT](LICENSE). Les polices embarquées (Lexend, Atkinson Hyperlegible Mono) sont sous licence SIL OFL 1.1.

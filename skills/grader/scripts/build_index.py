@@ -245,11 +245,12 @@ def main() -> int:
 
     with (out / "notes.csv").open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";")
+        has_appr = any(r["notes"].get("appreciation") for r in rows)
         crits = [c for s in bareme["sections"] for c in s["criteres"]]
         w.writerow(["Rendu"] + [f'{c["titre"]} /{fmt(c["sur"])}' for c in crits]
                    + [f'{s["titre"]} /{fmt(sum(c["sur"] for c in s["criteres"]))}' for s in bareme["sections"]]
                    + (["Bonus"] if has_bonus else []) + (["Malus"] if has_malus else []) + [f"Note IA /{fmt(sur)}", f"Note correcteur /{fmt(sur)}"] + ([f"Note correcteur /{fmt(rs)}"] if rs else []) + ["Grade", "Notes ajustées", "Correcteur"] + (["Usage IA /5"] if has_ia else [])
-                   + [f"Note avant oral /{fmt(sur)}", "Oral (maîtrise %)"])
+                   + [f"Note avant oral /{fmt(sur)}", "Oral (maîtrise %)"] + (["Appréciation"] if has_appr else []))
         for r in rows:
             t = r["totaux"]
             w.writerow([r["notes"]["etudiant"]] + [fmt(r["notes"]["notes"][c["id"]]["note"]) for c in crits]
@@ -259,7 +260,8 @@ def main() -> int:
                        + [grade(grade_base(t), sur)[0], str(t.get("ajustements", 0)), r["correcteur"]]
                        + ([str(r["notes"]["ia"]["score"]) if r["notes"].get("ia") else ""] if has_ia else [])
                        + [fmt(t.get("avant_oral", t["finale"])),
-                           (str(round(t["coef_oral"] * 100)) if "coef_oral" in t else ("à faire" if r in concernes else ""))])
+                           (str(round(t["coef_oral"] * 100)) if "coef_oral" in t else ("à faire" if r in concernes else ""))]
+                       + ([re.sub(r"<[^>]+>", "", r["notes"].get("appreciation", ""))] if has_appr else []))
     print(f"OK   {out / 'index.html'} : {len(rows)} rendus, moyenne IA {fmt(round(moy_ia, 2))} → correcteur {fmt(round(moy, 2))}/{fmt(sur)}"
           f", {len(ajustes)} rendu(s) ajusté(s)"
           + (f" ({fmt(conv(moy))}/{fmt(rs)})" if rs else "")

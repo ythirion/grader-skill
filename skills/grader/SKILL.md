@@ -137,6 +137,7 @@ Format de `notes.json` (le HTML inline `<code>`, `<strong>`, `<em>` est autoris�
 - Niveaux d'indice IA : `absent`, `faible`, `modere`, `fort`, `tres-fort`.
 - Ne calcule aucun total : les sous-totaux, le bonus, le plafonnement et la note finale sont calculés par le script.
 - `correcteur` : le nom confirmé à l'étape 0 (chaîne vide s'il n'est pas renseigné).
+- `appreciation` (facultatif) : appréciation générale du rendu (HTML inline autorisé). Elle s'affiche dans une section « Appréciation générale » du rapport et dans une colonne « Appréciation » de `notes.csv` (sans balises HTML).
 - Les notes de `notes.json` sont les **notes IA** : ne les modifie jamais après coup pour refléter un avis du correcteur. Ses ajustements vont dans `correcteur.json` (étape 5). Si un `correcteur.json` existe déjà lors d'une nouvelle correction, ne l'efface pas : il reste appliqué par-dessus les nouvelles notes IA, et `render_report.py` échoue si un ajustement ne correspond plus au barème.
 
 Puis rends le rapport du rendu :

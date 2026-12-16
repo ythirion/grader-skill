@@ -1,0 +1,17 @@
+{
+  "name": "grader-skill",
+  "owner": {
+    "name": "Yoan Thirion"
+  },
+  "description": "Skill Claude Code de correction de rendus étudiants à partir d'un barème",
+  "plugins": [
+    {
+      "name": "grader",
+      "source": "./",
+      "description": "Correction de rendus étudiants à partir d'un barème : rapports HTML et synthèse de promo",
+      "version": "1.0.0",
+      "category": "education",
+      "license": "MIT"
+    }
+  ]
+}

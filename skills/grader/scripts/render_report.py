@@ -233,6 +233,11 @@ def render(notes_path: Path, bareme_path: Path, promo_dir: Path | None) -> int:
     main += "</div>"
     toc = []
 
+    if notes.get("appreciation"):
+        main += (f'<section class="section" id="appreciation" aria-labelledby="appreciation-title"><h2 class="section__title" id="appreciation-title">'
+                 f'<span class="section__num">✎</span> Appréciation générale</h2><p class="section__summary">{notes["appreciation"]}</p></section>')
+        toc.append(("appreciation", "Appréciation générale", ""))
+
     if notes.get("synthese"):
         main += (f'<section class="section" id="synthese" aria-labelledby="synthese-title"><h2 class="section__title" id="synthese-title">'
                  f'<span class="section__num">00</span> Synthèse {pill(finale, sur, "finale")}</h2><p class="section__summary">{notes["synthese"]}</p>')
