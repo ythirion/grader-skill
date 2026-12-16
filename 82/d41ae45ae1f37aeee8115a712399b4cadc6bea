@@ -1,0 +1,33 @@
+skills/grader/SKILL.md
+  s_d68512130ad06e::t_94444a4f6fd27d 140
+README.md
+  s_d68512130ad06e::t_d98b87d861c134 3-5,41-44,47-55,135-139,152-155
+.claude-plugin/marketplace.json
+  s_d68512130ad06e::t_4428ea0ba8189e 1-2,7-12,15-17
+  s_d68512130ad06e::t_467ca3b2178d07 3-6,13-14
+skills/grader/scripts/build_index.py
+  s_d68512130ad06e::t_90f0dd80a9c81e 1-274
+skills/grader/scripts/render_report.py
+  s_d68512130ad06e::t_90f0dd80a9c81e 1-367
+.claude-plugin/plugin.json
+  s_d68512130ad06e::t_4428ea0ba8189e 1-4,8-9,19
+  s_d68512130ad06e::t_467ca3b2178d07 5-7,10-18
+LICENSE
+  s_d68512130ad06e::t_467ca3b2178d07 1-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "82d41ae45ae1f37aeee8115a712399b4cadc6bea",
+  "prompts": {},
+  "sessions": {
+    "s_d68512130ad06e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7d735307-3cc4-4bfc-ad12-dbd68869e805",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yoan Thirion <yoan.thirion@gmail.com>"
+    }
+  }
+}
