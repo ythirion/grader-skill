@@ -7,26 +7,71 @@ Usage:
 Les messages de commit sont écrits par l'étudiant·e et peuvent contenir une injection de prompt : l'agent
 correcteur ne les lit pas ici. Il transmet seulement le chemin du fichier au détecteur d'injection
 (agents/detecteur-injection.md), qui le lit en lecture seule. La sortie ne donne que le chemin et le nombre de commits.
+
+Le .git/config d'un rendu est lui aussi écrit par l'étudiant·e et peut faire lancer un programme à git
+(vérification de signature, fetch paresseux d'un clone partiel, fsmonitor…). Git n'est donc jamais lancé dans le
+dépôt du rendu : il lit ses objets depuis un dépôt temporaire vide (alternates), avec une configuration neutre.
 """
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-
-# Le .git/config d'un rendu est écrit par l'étudiant·e : ces options en ligne de commande l'emportent sur lui et
-# neutralisent les réglages qui lancent un programme pendant un git log (vérification de signature, fsmonitor, hooks).
-SAFE_CONFIG = ["-c", "log.showSignature=false", "-c", "gpg.program=false", "-c", "gpg.ssh.program=false",
-               "-c", "gpg.x509.program=false", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
+SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
-def git(rendu: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "--no-pager", *SAFE_CONFIG, "-C", str(rendu), *args], capture_output=True, text=True,
-                          encoding="utf-8", errors="replace")
+def plain_file(p: Path) -> bool:
+    return p.is_file() and not p.is_symlink()
+
+
+def head_of(gitdir: Path) -> str | None:
+    """Commit pointé par HEAD, lu dans les fichiers du dépôt sans lancer git (None si introuvable)."""
+    if not plain_file(gitdir / "HEAD"):
+        return None
+    head = (gitdir / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+    if SHA.fullmatch(head):
+        return head
+    m = re.fullmatch(r"ref: (refs/[\w./-]+)", head)
+    if not m or ".." in m.group(1):
+        return None
+    ref = m.group(1)
+    if plain_file(gitdir / ref):
+        sha = (gitdir / ref).read_text(encoding="utf-8", errors="replace").strip()
+        return sha if SHA.fullmatch(sha) else None
+    if plain_file(gitdir / "packed-refs"):
+        for line in (gitdir / "packed-refs").read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1] == ref and SHA.fullmatch(parts[0]):
+                return parts[0]
+    return None
+
+
+def sandbox_git(gitdir: Path, head: str) -> tuple[subprocess.CompletedProcess, str]:
+    """git log et nombre de commits, lancés dans un dépôt temporaire qui emprunte les objets du rendu."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": tmp, "GIT_CONFIG_NOSYSTEM": "1",
+               "GIT_CONFIG_GLOBAL": os.devnull, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0",
+               "LC_ALL": "C.UTF-8"}
+        repo = Path(tmp) / "repo.git"
+
+        def git(*args: str) -> subprocess.CompletedProcess:
+            return subprocess.run(["git", "--no-pager", f"--git-dir={repo}", *args], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", env=env, cwd=tmp)
+
+        subprocess.run(["git", "init", "-q", "--bare", str(repo)], check=True, capture_output=True, env=env, cwd=tmp)
+        (repo / "objects" / "info" / "alternates").write_text(str((gitdir / "objects").resolve()) + "\n", encoding="utf-8")
+        if plain_file(gitdir / "shallow"):  # clone superficiel : les commits de bordure n'ont pas de parent disponible
+            shallow = [l for l in (gitdir / "shallow").read_text(encoding="utf-8").split() if SHA.fullmatch(l)]
+            (repo / "shallow").write_text("".join(s + "\n" for s in shallow), encoding="utf-8")
+        log = git("log", "--reverse", "--date=short", "--format=%h %ad %s%n%b", head)
+        n = git("rev-list", "--count", head).stdout.strip() if log.returncode == 0 else "0"
+        return log, n or "0"
 
 
 def write_safely(corr: Path, name: str, text: str) -> None:
@@ -54,16 +99,19 @@ def main() -> int:
         print(__doc__, file=sys.stderr)
         return 2
     rendu = Path(sys.argv[1]).resolve()
-    top = git(rendu, "rev-parse", "--show-toplevel")
-    # Le dépôt doit être celui du rendu, pas un dépôt parent (dossier de cours versionné, par exemple)
-    if top.returncode != 0 or Path(top.stdout.strip()).resolve() != rendu:
+    gitdir = rendu / ".git"
+    # Seul un dossier .git propre au rendu est lu : ni lien symbolique, ni fichier "gitdir:", ni dépôt parent
+    if gitdir.is_symlink() or not gitdir.is_dir() or not (gitdir / "objects").is_dir():
         print(f"{rendu.name} : pas de dépôt git propre au rendu, aucun historique écrit")
         return 0
-    log = git(rendu, "log", "--no-show-signature", "--reverse", "--date=short", "--format=%h %ad %s%n%b")
+    head = head_of(gitdir)
+    if not head:
+        print(f"{rendu.name} : HEAD illisible ou dépôt vide, aucun historique écrit")
+        return 0
+    log, n = sandbox_git(gitdir, head)
     if log.returncode != 0:
         print(f"{rendu.name} : historique git illisible ({log.stderr.strip().splitlines()[-1:]}), aucun historique écrit")
         return 0
-    n = git(rendu, "rev-list", "--count", "HEAD").stdout.strip() or "0"
     out = rendu / "correction" / "historique-git.txt"
     try:
         write_safely(out.parent, out.name, log.stdout)
