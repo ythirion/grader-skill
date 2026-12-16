@@ -1,7 +1,7 @@
 {
   "name": "grader",
   "description": "Correction de rendus étudiants à partir d'un barème : rapports HTML et synthèse de promo",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": {
     "name": "Yoan Thirion"
   },

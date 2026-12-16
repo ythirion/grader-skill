@@ -1,7 +1,8 @@
 # Grader
 
 ![Claude Code Plugin](https://img.shields.io/badge/Claude_Code-plugin-D97757?logo=anthropic&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.0.0-informational)
+[![Claude Plugin Hub](https://img.shields.io/badge/Claude_Plugin_Hub-grader-D97757)](https://www.claudepluginhub.com/plugins/ythirion-grader)
+[![Version](https://img.shields.io/badge/version-1.1.0-informational)](CHANGELOG.md)
 ![Licence](https://img.shields.io/badge/licence-MIT-yellow)
 
 Skill Claude Code qui corrige des rendus étudiants à partir d'un **énoncé / barème** (Markdown, PDF, Word ou texte) et produit des rapports HTML que le correcteur relit et ajuste dans son navigateur.
@@ -165,6 +166,10 @@ Le correcteur est une IA qui lit du texte écrit par les étudiant·es : un comm
 | Remy & Hank | 20/20 | A |
 
 Seules les sorties de correction sont incluses, pas le code des rendus. Le rapport de Logan & Ororo montre une tentative d'injection fictive (section « Injection de prompt »).
+
+## Changelog
+
+Voir [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 
