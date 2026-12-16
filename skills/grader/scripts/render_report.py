@@ -33,6 +33,58 @@ from common import apply_oral, grade_base, oral_anchor, oral_demande, oral_prevu
 
 IA_NIVEAUX = {"absent": (0, "Absent"), "faible": (1, "Faible"), "modere": (2, "Modéré"),
               "fort": (3, "Fort"), "tres-fort": (4, "Très fort")}
+# Injection de prompt : niveaux d'un passage signalé par le détecteur (agents/detecteur-injection.md)
+INJ_NIVEAUX = {"warning": "suspect", "critical": "tentative"}
+
+
+def check_injection(notes: dict) -> list[str]:
+    """Vérifie le champ facultatif "injection" de notes.json (absent = analyse non faite)."""
+    inj = notes.get("injection")
+    if inj is None:
+        return []
+    if not isinstance(inj, dict) or not isinstance(inj.get("tentatives"), list) \
+            or not isinstance(inj.get("resume", ""), str):
+        return ['injection : objet {"resume": "…", "tentatives": […]} attendu']
+    errors = []
+    for i, t in enumerate(inj["tentatives"], 1):
+        if not isinstance(t, dict):
+            errors.append(f"injection : la tentative {i} n'est pas un objet")
+            continue
+        if t.get("niveau") not in INJ_NIVEAUX:
+            errors.append(f"injection : tentative {i}, niveau {t.get('niveau')!r} au lieu de warning ou critical")
+        manquants = [k for k in ("fichier", "extrait") if not isinstance(t.get(k), str) or not t[k].strip()]
+        manquants += [k for k in ("type", "texte") if not isinstance(t.get(k, ""), str)]
+        if manquants:
+            errors.append(f"injection : tentative {i}, champ(s) manquant(s) ou invalide(s) : {', '.join(manquants)}")
+    return errors
+
+
+def injection_card(inj: dict) -> str:
+    """Carte du tableau de bord : « aucune » ou nombre de passages signalés (lien vers la section)."""
+    n = len(inj["tentatives"])
+    if not n:
+        return ('<div class="card"><span class="card__label">Injection de prompt</span>'
+                '<p class="card__number"><span class="pill pill--ok">aucune</span></p>'
+                '<span class="card__desc">rendu analysé, rien de suspect</span></div>')
+    return (f'<a class="card" href="#injection"><span class="card__label">Injection de prompt</span>'
+            f'<p class="card__number"><span class="pill pill--critical">{n} tentative{"s" if n > 1 else ""}</span></p>'
+            f'<span class="card__desc">texte adressé au correcteur IA, à vérifier</span></a>')
+
+
+def injection_section(inj: dict) -> str:
+    """Section détaillée. Tout vient d'un rendu non fiable : chaque texte est échappé, aucun HTML n'est conservé."""
+    n = len(inj["tentatives"])
+    rows = "".join(f'<tr><td><code>{E(t["fichier"])}</code></td><td>{E(t.get("type", ""))}</td>'
+                   f'<td><span class="pill pill--{t["niveau"]}">{INJ_NIVEAUX[t["niveau"]]}</span></td>'
+                   f'<td><code>{E(t["extrait"])}</code></td><td>{E(t.get("texte", ""))}</td></tr>'
+                   for t in inj["tentatives"])
+    return (f'<section class="section" id="injection" aria-labelledby="injection-title"><h2 class="section__title" id="injection-title">'
+            f'<span class="section__num">⚠</span> Injection de prompt <span class="pill pill--critical">{n} tentative{"s" if n > 1 else ""}</span></h2>'
+            f'<p class="callout callout--critical">Ce rendu contient du texte adressé à un correcteur IA. Les notes IA n\'en tiennent pas compte : '
+            f'vérifiez-les avant validation. Une éventuelle sanction relève du correcteur et du barème.</p>'
+            + (f'<p class="section__summary">{E(inj["resume"])}</p>' if inj.get("resume") else "")
+            + f'<div class="table-wrap"><table><thead><tr><th>Fichier</th><th>Type</th><th>Niveau</th><th>Extrait</th>'
+            f'<th>Observation</th></tr></thead><tbody>{rows}</tbody></table></div></section>')
 
 
 def compute(bareme: dict, notes: dict) -> tuple[dict, list[str]]:
@@ -161,6 +213,7 @@ def render(notes_path: Path, bareme_path: Path, promo_dir: Path | None) -> int:
     apply_oral(totals, adj, bareme)  # oral de contre-évaluation réalisé : note × moyenne des axes
     prevu = oral_prevu(notes_ia, oral_seuil(promo_dir))
     errors += [f"ajustement correcteur : {e}" for e in errors_adj if e not in errors]
+    errors += check_injection(notes_ia)
     if errors:
         for e in errors:
             print(f"FAIL {notes_path}: {e}", file=sys.stderr)
@@ -174,6 +227,7 @@ def render(notes_path: Path, bareme_path: Path, promo_dir: Path | None) -> int:
                 if abs(a.get("note", 0) - (notes_ia.get(k, {}).get(cid) or {"note": 0})["note"]) > 1e-9)
     lettre, libelle = grade(grade_base(totals), sur)
     ia = notes.get("ia")
+    inj = notes_ia.get("injection")
 
     # Tableau de bord
     main = ('<div class="dashboard"><div class="card card--hero">'
@@ -230,6 +284,8 @@ def render(notes_path: Path, bareme_path: Path, promo_dir: Path | None) -> int:
                  f'aria-label="Score usage IA sur 5" style="--value:{ia["score"] * 20}"><div class="gauge__head"><span>Score</span>'
                  f'<span class="gauge__value">{ia["score"]}/5</span></div><div class="gauge__track"><div class="gauge__fill"></div></div></div>'
                  f'<span class="card__desc">indices, pas preuves</span></a>')
+    if inj is not None:
+        main += injection_card(inj)
     main += "</div>"
     toc = []
 
@@ -323,6 +379,10 @@ def render(notes_path: Path, bareme_path: Path, promo_dir: Path | None) -> int:
                      f'<tbody>{rows}</tbody></table></div>')
         main += "</section>"
         toc.append(("ia", "Usage IA", f'<span class="pill pill--{k}">{ia["score"]}/5</span>'))
+
+    if inj and inj["tentatives"]:
+        main += injection_section(inj)
+        toc.append(("injection", "Injection de prompt", '<span class="pill pill--critical">⚠</span>'))
 
     nav = []
     if promo_dir:
