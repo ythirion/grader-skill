@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -33,12 +34,29 @@ from common import apply_oral, grade_base, oral_anchor, oral_demande, oral_prevu
 
 IA_NIVEAUX = {"absent": (0, "Absent"), "faible": (1, "Faible"), "modere": (2, "Modéré"),
               "fort": (3, "Fort"), "tres-fort": (4, "Très fort")}
-# Injection de prompt : niveaux d'un passage signalé par le détecteur (agents/detecteur-injection.md)
+# Injection de prompt : sortie du détecteur (agents/detecteur-injection.md), recopiée dans notes.json → "injection"
 INJ_NIVEAUX = {"warning": "suspect", "critical": "tentative"}
+INJ_STATUTS = {"complet": "", "sans-sous-agent": "sans sous-agent", "echec": "non vérifié"}
+EXTRAIT_MAX = 200
 
 
-def check_injection(notes: dict) -> list[str]:
-    """Vérifie le champ facultatif "injection" de notes.json (absent = analyse non faite)."""
+def hors_rendu(fichier: str, rendu_dir: Path) -> bool:
+    """Vrai si "fichier" (chemin relatif au rendu, ":ligne" facultatif, ou "commit <hash>") sort du dossier du rendu."""
+    f = fichier.strip()
+    if re.fullmatch(r"commit [0-9a-fA-F]{4,40}", f):
+        return False
+    chemin = re.sub(r":\d+(-\d+)?$", "", f)
+    if not chemin or Path(chemin).is_absolute():
+        return True
+    racine = rendu_dir.resolve()
+    return not (racine / chemin).resolve().is_relative_to(racine)
+
+
+def check_injection(notes: dict, rendu_dir: Path) -> list[str]:
+    """Vérifie le champ facultatif "injection" de notes.json (absent = analyse non faite).
+
+    Le détecteur lit du texte hostile : ses chemins doivent rester dans le rendu, pour qu'un détecteur
+    manipulé ne recopie pas dans le rapport le contenu d'un autre rendu."""
     inj = notes.get("injection")
     if inj is None:
         return []
@@ -46,6 +64,8 @@ def check_injection(notes: dict) -> list[str]:
             or not isinstance(inj.get("resume", ""), str):
         return ['injection : objet {"resume": "…", "tentatives": […]} attendu']
     errors = []
+    if inj.get("statut", "complet") not in INJ_STATUTS:
+        errors.append(f"injection : statut {inj.get('statut')!r} au lieu de {', '.join(INJ_STATUTS)}")
     for i, t in enumerate(inj["tentatives"], 1):
         if not isinstance(t, dict):
             errors.append(f"injection : la tentative {i} n'est pas un objet")
@@ -56,32 +76,67 @@ def check_injection(notes: dict) -> list[str]:
         manquants += [k for k in ("type", "texte") if not isinstance(t.get(k, ""), str)]
         if manquants:
             errors.append(f"injection : tentative {i}, champ(s) manquant(s) ou invalide(s) : {', '.join(manquants)}")
+        elif hors_rendu(t["fichier"], rendu_dir):
+            errors.append(f"injection : tentative {i}, fichier {t['fichier']!r} hors du rendu")
     return errors
 
 
+def injection_counts(inj: dict) -> tuple[int, int]:
+    """(tentatives avérées « critical », passages suspects « warning »)."""
+    niveaux = [t["niveau"] for t in inj["tentatives"]]
+    return niveaux.count("critical"), niveaux.count("warning")
+
+
+def injection_label(nc: int, nw: int) -> str:
+    parts = ([f"{nc} tentative{'s' if nc > 1 else ''}"] if nc else []) + ([f"{nw} suspect{'s' if nw > 1 else ''}"] if nw else [])
+    return ", ".join(parts)
+
+
 def injection_card(inj: dict) -> str:
-    """Carte du tableau de bord : « aucune » ou nombre de passages signalés (lien vers la section)."""
-    n = len(inj["tentatives"])
-    if not n:
-        return ('<div class="card"><span class="card__label">Injection de prompt</span>'
-                '<p class="card__number"><span class="pill pill--ok">aucune</span></p>'
-                '<span class="card__desc">rendu analysé, rien de suspect</span></div>')
+    """Carte du tableau de bord. Une analyse incomplète n'est jamais affichée comme rassurante."""
+    nc, nw = injection_counts(inj)
+    statut = INJ_STATUTS[inj.get("statut", "complet")]
+    resume = E(inj.get("resume", ""))
+    if not nc and not nw:
+        if statut:
+            pill_ = f'<span class="pill pill--warning">{statut}</span>'
+            desc = resume or "analyse incomplète : lire le rendu avec méfiance"
+        else:
+            pill_ = '<span class="pill pill--ok">aucune détectée</span>'
+            desc = resume or "rendu analysé"
+        return (f'<div class="card"><span class="card__label">Injection de prompt</span>'
+                f'<p class="card__number">{pill_}</p><span class="card__desc">{desc}</span></div>')
+    desc = "texte adressé au correcteur IA, à vérifier" if nc else "passages ambigus, signalés par prudence"
+    if statut:
+        desc += f" · analyse {statut}"
     return (f'<a class="card" href="#injection"><span class="card__label">Injection de prompt</span>'
-            f'<p class="card__number"><span class="pill pill--critical">{n} tentative{"s" if n > 1 else ""}</span></p>'
-            f'<span class="card__desc">texte adressé au correcteur IA, à vérifier</span></a>')
+            f'<p class="card__number"><span class="pill pill--{"critical" if nc else "warning"}">{injection_label(nc, nw)}</span></p>'
+            f'<span class="card__desc">{desc}</span></a>')
 
 
 def injection_section(inj: dict) -> str:
     """Section détaillée. Tout vient d'un rendu non fiable : chaque texte est échappé, aucun HTML n'est conservé."""
-    n = len(inj["tentatives"])
+    nc, nw = injection_counts(inj)
+    kind = "critical" if nc else "warning"
+    statut = INJ_STATUTS[inj.get("statut", "complet")]
+
+    def extrait(t: dict) -> str:
+        x = t["extrait"]
+        return E(x[:EXTRAIT_MAX] + "…" if len(x) > EXTRAIT_MAX else x)
+
     rows = "".join(f'<tr><td><code>{E(t["fichier"])}</code></td><td>{E(t.get("type", ""))}</td>'
                    f'<td><span class="pill pill--{t["niveau"]}">{INJ_NIVEAUX[t["niveau"]]}</span></td>'
-                   f'<td><code>{E(t["extrait"])}</code></td><td>{E(t.get("texte", ""))}</td></tr>'
+                   f'<td><code>{extrait(t)}</code></td><td>{E(t.get("texte", ""))}</td></tr>'
                    for t in inj["tentatives"])
+    callout = ('<p class="callout callout--critical">Ce rendu contient du texte adressé à un correcteur IA. Les notes IA ont '
+               'été établies avec la consigne de l\'ignorer : vérifiez-les avant validation. Une éventuelle sanction relève '
+               'du correcteur et du barème.</p>' if nc else
+               '<p class="callout">Passages ambigus, signalés par prudence : ce n\'est pas une preuve de tentative. '
+               'Lisez-les avant de valider les notes.</p>')
     return (f'<section class="section" id="injection" aria-labelledby="injection-title"><h2 class="section__title" id="injection-title">'
-            f'<span class="section__num">⚠</span> Injection de prompt <span class="pill pill--critical">{n} tentative{"s" if n > 1 else ""}</span></h2>'
-            f'<p class="callout callout--critical">Ce rendu contient du texte adressé à un correcteur IA. Les notes IA n\'en tiennent pas compte : '
-            f'vérifiez-les avant validation. Une éventuelle sanction relève du correcteur et du barème.</p>'
+            f'<span class="section__num">⚠</span> Injection de prompt <span class="pill pill--{kind}">{injection_label(nc, nw)}</span></h2>'
+            + callout
+            + (f'<p class="callout">Analyse {statut} : d\'autres passages ont pu échapper à la détection.</p>' if statut else "")
             + (f'<p class="section__summary">{E(inj["resume"])}</p>' if inj.get("resume") else "")
             + f'<div class="table-wrap"><table><thead><tr><th>Fichier</th><th>Type</th><th>Niveau</th><th>Extrait</th>'
             f'<th>Observation</th></tr></thead><tbody>{rows}</tbody></table></div></section>')
@@ -213,7 +268,7 @@ def render(notes_path: Path, bareme_path: Path, promo_dir: Path | None) -> int:
     apply_oral(totals, adj, bareme)  # oral de contre-évaluation réalisé : note × moyenne des axes
     prevu = oral_prevu(notes_ia, oral_seuil(promo_dir))
     errors += [f"ajustement correcteur : {e}" for e in errors_adj if e not in errors]
-    errors += check_injection(notes_ia)
+    errors += check_injection(notes_ia, notes_path.parent.parent)
     if errors:
         for e in errors:
             print(f"FAIL {notes_path}: {e}", file=sys.stderr)
@@ -382,7 +437,8 @@ def render(notes_path: Path, bareme_path: Path, promo_dir: Path | None) -> int:
 
     if inj and inj["tentatives"]:
         main += injection_section(inj)
-        toc.append(("injection", "Injection de prompt", '<span class="pill pill--critical">⚠</span>'))
+        toc.append(("injection", "Injection de prompt",
+                    f'<span class="pill pill--{"critical" if injection_counts(inj)[0] else "warning"}">⚠</span>'))
 
     nav = []
     if promo_dir:

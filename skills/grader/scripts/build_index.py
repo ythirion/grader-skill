@@ -49,10 +49,14 @@ def collect(rendus: Path, out: Path) -> tuple[list[dict], list[str]]:
     return rows, missing
 
 
-def n_injections(row: dict) -> int:
-    """Nombre de passages signalés par le détecteur d'injection (0 si rien ou rendu non analysé)."""
+def injection_of(row: dict) -> dict | None:
+    """Résumé du champ "injection" des notes IA (validé par render_report.py) ; None si le rendu n'a pas été analysé."""
     inj = row["notes_ia"].get("injection")
-    return len(inj.get("tentatives") or []) if isinstance(inj, dict) else 0
+    if not isinstance(inj, dict):
+        return None
+    niveaux = [t.get("niveau") for t in inj.get("tentatives") or []]
+    return {"tentatives": niveaux.count("critical"), "suspects": niveaux.count("warning"),
+            "verifie": inj.get("statut", "complet") == "complet"}
 
 
 def main() -> int:
@@ -81,8 +85,13 @@ def main() -> int:
     oral_ok, oral_warn = oral_page.build(out, bareme, rows, load(out / "oral.json") if (out / "oral.json").exists() else {})
     oraux_faits = sum(1 for r in concernes if oral_coef((r["adj"] or {}).get("oral")) is not None)
     # Injection de prompt : champ "injection" des notes IA (absent = rendu non analysé, version antérieure)
-    analyses = [r for r in rows if isinstance(r["notes_ia"].get("injection"), dict)]
-    signales = [r for r in analyses if n_injections(r)]
+    for r in rows:
+        r["injection"] = injection_of(r)
+    analyses = [r for r in rows if r["injection"]]
+    signales = [r for r in analyses if r["injection"]["tentatives"]]
+    suspects = [r for r in analyses if r["injection"]["suspects"] and not r["injection"]["tentatives"]]
+    non_verifies = [r for r in analyses if not r["injection"]["verifie"]]
+    noms = lambda rs: E(", ".join(r["notes"]["etudiant"] for r in rs))  # noqa: E731
     finales = [r["totaux"]["finale"] for r in rows]
     finales_ia = [r["totaux"]["ia"]["finale"] for r in rows]
     moy_ia = statistics.mean(finales_ia)
@@ -121,9 +130,11 @@ def main() -> int:
              + (f'<div class="card"><span class="card__label">Injection de prompt</span>'
                 f'<p class="card__number" id="promo-injection-num">{f"Oui · {len(signales)}" if signales else "Non"}</p>'
                 f'<span class="card__desc">'
-                + (f'<span class="pill pill--critical">à vérifier</span> {E(", ".join(r["notes"]["etudiant"] for r in signales))} : '
-                   f'texte adressé au correcteur IA. Pastille « ⚠ injection » sur la ligne du rendu.' if signales
-                   else f'{len(analyses)}/{len(rows)} rendu{"s" if len(rows) > 1 else ""} analysé{"s" if len(analyses) > 1 else ""}, rien de suspect.')
+                + (f'<span class="pill pill--critical">à vérifier</span> {noms(signales)} : texte adressé au correcteur IA. ' if signales else "")
+                + (f'<span class="pill pill--warning">suspect</span> {noms(suspects)} : passages ambigus. ' if suspects else "")
+                + (f'<span class="pill pill--warning">non vérifié</span> {noms(non_verifies)} : analyse incomplète. ' if non_verifies else "")
+                + f'{len(analyses)}/{len(rows)} rendu{"s" if len(rows) > 1 else ""} analysé{"s" if len(analyses) > 1 else ""}'
+                + ('.' if signales or suspects or non_verifies else ', aucune injection détectée.')
                 + '</span></div>' if analyses else "")
              + '</div>')
 
@@ -163,9 +174,13 @@ def main() -> int:
         ia_cell = (f'<td class="num">{ia["score"]}/5{oral_pill}</td>' if ia else '<td class="num">—</td>') if has_ia else ""
         pdf = (f'<br><a class="pill pill--na delta" href="{E(rel)}#imprimer" target="_blank" '
                f'title="Ouvre le rapport et lance l\'impression en PDF, notes ajustées comprises">PDF</a>')
-        if n_injections(r):
-            pdf += (f'<br><a class="pill pill--critical delta" href="{E(rel)}#injection" '
-                    f'title="Le rendu contient du texte adressé au correcteur IA : vérifier les notes">⚠ injection</a>')
+        inj = r["injection"]
+        if inj and (inj["tentatives"] or inj["suspects"]):
+            pdf += (f'<br><a class="pill pill--{"critical" if inj["tentatives"] else "warning"} delta" href="{E(rel)}#injection" '
+                    + ('title="Le rendu contient du texte adressé au correcteur IA : vérifier les notes">⚠ injection</a>' if inj["tentatives"]
+                       else 'title="Passages ambigus signalés par prudence">? suspect</a>'))
+        elif inj and not inj["verifie"]:
+            pdf += '<br><span class="pill pill--warning delta" title="Détection d\'injection incomplète">non vérifié</span>'
         f_ia, n_adj = t["ia"]["finale"], t.get("ajustements", 0)
         delta = t["finale"] - f_ia
         adj_pill = (f'<br><span class="pill pill--warning delta" id="delta-{ri}"{"" if n_adj else " hidden"} '
@@ -270,7 +285,7 @@ def main() -> int:
         w.writerow(["Rendu"] + [f'{c["titre"]} /{fmt(c["sur"])}' for c in crits]
                    + [f'{s["titre"]} /{fmt(sum(c["sur"] for c in s["criteres"]))}' for s in bareme["sections"]]
                    + (["Bonus"] if has_bonus else []) + (["Malus"] if has_malus else []) + [f"Note IA /{fmt(sur)}", f"Note correcteur /{fmt(sur)}"] + ([f"Note correcteur /{fmt(rs)}"] if rs else []) + ["Grade", "Notes ajustées", "Correcteur"] + (["Usage IA /5"] if has_ia else [])
-                   + [f"Note avant oral /{fmt(sur)}", "Oral (maîtrise %)"] + (["Injection (tentatives)"] if has_inj else [])
+                   + [f"Note avant oral /{fmt(sur)}", "Oral (maîtrise %)"] + (["Injection (tentatives)", "Injection (suspects)"] if has_inj else [])
                    + (["Appréciation"] if has_appr else []))
         for r in rows:
             t = r["totaux"]
@@ -282,7 +297,8 @@ def main() -> int:
                        + ([str(r["notes"]["ia"]["score"]) if r["notes"].get("ia") else ""] if has_ia else [])
                        + [fmt(t.get("avant_oral", t["finale"])),
                            (str(round(t["coef_oral"] * 100)) if "coef_oral" in t else ("à faire" if r in concernes else ""))]
-                       + ([str(n_injections(r)) if r in analyses else ""] if has_inj else [])
+                       + (([str(r["injection"]["tentatives"]), str(r["injection"]["suspects"])] if r["injection"] else ["", ""])
+                          if has_inj else [])
                        + ([re.sub(r"<[^>]+>", "", r["notes"].get("appreciation", ""))] if has_appr else []))
     print(f"OK   {out / 'index.html'} : {len(rows)} rendus, moyenne IA {fmt(round(moy_ia, 2))} → correcteur {fmt(round(moy, 2))}/{fmt(sur)}"
           f", {len(ajustes)} rendu(s) ajusté(s)"
